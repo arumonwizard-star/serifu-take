@@ -451,6 +451,17 @@ class H(BaseHTTPRequestHandler):
                 tmp.write_bytes(data)
                 os.replace(tmp, SUPPORT / "project.json")
                 return self.send_json({"ok": True})
+            if u.path == "/api/backup":
+                try:
+                    src = SUPPORT / "project.json"
+                    if src.exists():
+                        bd = SUPPORT / "backup"
+                        bd.mkdir(exist_ok=True)
+                        import shutil
+                        shutil.copyfile(src, bd / ("project-" + time.strftime("%Y%m%d-%H%M%S") + ".json"))
+                except Exception as e:
+                    log("backup: %s" % e)
+                return self.send_json({"ok": True})
             if u.path == "/api/save-fcpxml":
                 req = json.loads(self.body() or b"{}")
                 jid = uuid.uuid4().hex

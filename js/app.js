@@ -5,7 +5,7 @@ import { initTokenizer, parseScript, autoCuts, phrasesOf, boundaryCandidates, di
 import { buildGroups, asrBlocks, buildRuns, derive, autoCameras, cameraOf, matchesQuery, clearReadingCache, lineReading } from './organize.js';
 import { buildFcpxml } from './fcpxml.js';
 
-export const VERSION = '1.3.1';
+export const VERSION = '1.3.2';
 const BASE = new URL('../', import.meta.url).href;
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -1055,6 +1055,7 @@ function setupEvents() {
   $('#bIn').onclick = () => setRange(0, video.currentTime);
   $('#bOut').onclick = () => setRange(1, video.currentTime);
   $('#bResetRange').onclick = resetRange;
+  twoStep($('#bNew'), '新規プロジェクトを確定', () => resetProject());
   $('#search').addEventListener('input', (e) => { query = e.target.value; renderTree(); renderTakes(); });
   const pn = $('#projName');
   pn.addEventListener('change', () => { P.name = pn.value.trim() || '新規プロジェクト'; save(); });
@@ -1205,13 +1206,16 @@ function openSettings() {
   bindNum('padPost', (v) => { s.padPost = v; save(); });
   $('#stClose').onclick = closeSheet;
   twoStep($('#reAsr'), '再実行を確定', () => { P.transcripts = {}; save(); closeSheet(); runPipeline(); });
-  twoStep($('#reset'), '初期化を確定', async () => {
-    P = newProject(); files.clear(); D = null; sel = { kind: null };
-    await store.clear('env'); await store.clear('handles'); await store.clear('thumb');
-    await store.put('kv', 'project', P);
-    $('#projName').value = P.name;
-    closeSheet(); render(); setStatus('', false);
-  });
+  twoStep($('#reset'), '初期化を確定', async () => { await resetProject(); closeSheet(); });
+}
+async function resetProject() {
+  if (LOCAL) { try { await fetch('/api/backup', { method: 'POST', body: '{}' }); } catch (e) { } }
+  P = newProject(); files.clear(); D = null; sel = { kind: null };
+  await store.clear('env'); await store.clear('handles'); await store.clear('thumb');
+  await store.put('kv', 'project', P);
+  save();
+  $('#projName').value = P.name;
+  render(); setStatus('', false);
 }
 
 // ===== 書き出し =====
