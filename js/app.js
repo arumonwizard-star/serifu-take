@@ -6,7 +6,7 @@ import { buildGroups, asrBlocks, buildRuns, derive, autoCameras, cameraOf, match
 import { buildFcpxml } from './fcpxml.js';
 import { buildAutoScript } from './autoscript.js';
 
-export const VERSION = '1.3.7';
+export const VERSION = '1.3.8';
 const BASE = new URL('../', import.meta.url).href;
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -294,6 +294,25 @@ function setStatus(text, on = true) {
   $('#status').innerHTML = text ? `${on ? '<span class="dot"></span>' : ''}${esc(text)}` : '';
 }
 
+
+// 進み具合：全体の％と残り時間
+const PG = { t0: 0, base: 0 };
+function fmtEta(sec) {
+  if (!isFinite(sec) || sec < 0) return '';
+  if (sec < 90) return '約' + Math.max(1, Math.round(sec / 10) * 10) + '秒';
+  const m = Math.round(sec / 60);
+  if (m < 60) return '約' + m + '分';
+  return '約' + Math.floor(m / 60) + '時間' + (m % 60 ? (m % 60) + '分' : '');
+}
+function setProgress(label, frac) {
+  frac = Math.max(0, Math.min(1, frac));
+  if (!PG.t0) PG.t0 = performance.now();
+  const el = (performance.now() - PG.t0) / 1000;
+  const fr = (frac - PG.base) / (1 - PG.base);
+  const eta = fr > 0.02 && el > 8 ? fmtEta(el / fr * (1 - fr)) : '';
+  setStatus(`${label} ・ 全体 ${Math.round(frac * 100)}%${eta ? ' ・ 残り' + eta : ''}`);
+}
+
 function needsAnalysis() {
   return Object.values(P.media).some(m => files.has(m.key) && !m.speech && !m.error);
 }
@@ -306,6 +325,7 @@ async function runPipeline() {
     do {
       rerun = false;
       await ensureTokenizer();
+      PG.t0 = 0; PG.base = 0;
       await stepProbe();
       await stepGroups();
       await stepAsr();
@@ -352,7 +372,7 @@ async function stepProbe() {
       m.error = String(e.message || e);
     }
     done++;
-    setStatus(`解析 ${done}/${todo.length}`);
+    setProgress(`解析 ${done}/${todo.length}`, 0.1 * done / todo.length);
   };
   const q = todo.slice();
   await Promise.all([0, 1].map(async () => { while (q.length) await work(q.shift()); }));
@@ -374,7 +394,7 @@ async function stepGroups() {
     if (off > 0) { const f2 = new Float32Array(feat.length + off); f2.set(feat, off); feat = f2; }
     arr.push({ key: m.key, feat, created: m.info.created || null, duration: m.info.duration || 0, isAudio: m.info.kind === 'audio', camera: cameraOf(P, m.key) });
   }
-  const groups = buildGroups(arr, (p) => setStatus(`同期 ${Math.round(p * 100)}%`));
+  const groups = buildGroups(arr, (p) => setProgress('同期', 0.1 + 0.03 * p));
   // 既に文字起こし済みのメンバーがいれば代表にする
   for (const g of groups) {
     if (P.transcripts[g.rep]) continue;
@@ -455,11 +475,16 @@ function keepVoiced(segs, voiced, offset) {
 
 async function stepAsr() {
   const todo = P.groups.filter(g => !P.transcripts[g.rep] && files.has(g.rep) && P.media[g.rep].speech);
+  const wOf = (g) => Math.max(1, asrBlocks(P.media[g.rep].speech.regions).reduce((a, r) => a + (r[1] - r[0]), 0));
+  const totW = todo.reduce((a, g) => a + wOf(g), 0);
+  let doneW = 0;
+  PG.t0 = 0; PG.base = 0.13;
   let i = 0;
   for (const g of todo) {
     i++;
     const m = P.media[g.rep];
-    setStatus(`文字起こし ${i}/${todo.length}`);
+    const w = wOf(g);
+    setProgress(`文字起こし ${i}/${todo.length}`, 0.13 + 0.87 * doneW / (totW || 1));
     const regions = asrBlocks(m.speech.regions);
     if (!regions.length) { P.transcripts[g.rep] = []; continue; }
     let quality = P.settings.quality;
@@ -469,7 +494,7 @@ async function stepAsr() {
         const { pcm, offset } = await audio16k(f, await probe(f));
         // ワーカーへは素材時刻でなく pcm 時刻で渡す
         const rr = regions.map(r => [r[0] - offset, r[1] - offset]);
-        const prog = (d, t) => setStatus(`文字起こし ${i}/${todo.length}・${Math.round(d / t * 100)}%`);
+        const prog = (d, t) => setProgress(`文字起こし ${i}/${todo.length}`, 0.13 + 0.87 * (doneW + w * (d / (t || 1))) / (totW || 1));
         let segs = window.__stMockAsr ? await window.__stMockAsr(g.rep, rr, pcm)
           : (LOCAL && LOCAL.whisper && LOCAL.model) ? await transcribeLocal(pcm, prog)
           : await transcribe(pcm, rr, quality, prog);
@@ -484,6 +509,7 @@ async function stepAsr() {
         break;
       }
     }
+    doneW += w;
     save();
     if (i % 3 === 0) { reorganize(); render(); }
   }
@@ -1409,7 +1435,7 @@ function setupUpdate() {
       const j = await r.json();
       if (j.version && j.version !== VERSION) {
         // 作業を邪魔しない時だけ入れ替え
-        if (video.paused && !running && !$('#sheet').classList.contains('on') && (LOCAL || files.size === 0 || window.showDirectoryPicker)) location.reload();
+        if (video.paused && (LOCAL || !running) && !$('#sheet').classList.contains('on') && (LOCAL || files.size === 0 || window.showDirectoryPicker)) location.reload();
       }
     } catch (e) { }
   };
