@@ -212,6 +212,11 @@ def list_dirs(p):
     if err and "not permitted" in err:
         threading.Thread(target=write_diag, args=(str(cur),), daemon=True).start()
     parent = str(cur.parent) if cur.parent != cur else None
+    try:
+        names = sorted(e.name for e in cur.iterdir() if not e.name.startswith("."))
+        log("一覧:", str(cur), "フォルダ", len(dirs), "素材", media, "中身", names[:30])
+    except Exception:
+        pass
     return {"path": str(cur), "parent": parent, "dirs": dirs, "media": media, "places": places, "error": err}
 
 
