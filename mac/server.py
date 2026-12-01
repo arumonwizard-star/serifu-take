@@ -286,7 +286,7 @@ def updater():
     time.sleep(5)
     while True:
         check_update()
-        time.sleep(30 * 60)
+        time.sleep(3 * 60)
 
 
 # ------------------------------------------------------------ HTTP
