@@ -80,6 +80,12 @@ function parseTrak(dv, trak) {
     const o = tkhd.body + (v === 1 ? 92 : 80) - 4;
     t.width = dv.getUint32(o) / 65536;
     t.height = dv.getUint32(o + 4) / 65536;
+    // 回転（縦撮り）：行列の a,d が 0 のときは縦横を入れ替える
+    try {
+      const mo = tkhd.body + (v === 1 ? 52 : 40);
+      const a = dv.getInt32(mo), b = dv.getInt32(mo + 4), c = dv.getInt32(mo + 12), d = dv.getInt32(mo + 16);
+      if (a === 0 && d === 0 && (b !== 0 || c !== 0)) t.rotated = true;
+    } catch (e) { }
   }
   // edit list（最初の編集の開始位置）
   const elst = path(dv, trak, ['edts', 'elst']);
@@ -232,8 +238,10 @@ export async function probeMovie(file) {
   if (video) {
     const v = video.t;
     info.hasVideo = true;
+    info.rv = 1;
     info.width = Math.round(v.width || v.vWidth || 0);
     info.height = Math.round(v.height || v.vHeight || 0);
+    if (v.rotated) { const w = info.width; info.width = info.height; info.height = w; info.rotated = true; }
     info.videoCodec = v.codec;
     const r = fpsFromTrack(v);
     if (r) { info.rawFps = r.fps; Object.assign(info, { rate: normalizeRate(r.fps) }); }

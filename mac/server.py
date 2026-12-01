@@ -621,6 +621,10 @@ def main():
         set_app_name()
         win = webview.create_window("セリフテイク", url, width=1500, height=950, min_size=(1000, 650), background_color="#121418")
         WIN.append(win)
+        try:
+            win.events.closed += lambda *a: os._exit(0)
+        except Exception:
+            pass
         storage = SUPPORT / "webview"
         storage.mkdir(exist_ok=True)
         webview.start(set_dock_icon, private_mode=False, storage_path=str(storage))

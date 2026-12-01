@@ -6,7 +6,7 @@ import { buildGroups, asrBlocks, buildRuns, derive, autoCameras, cameraOf, match
 import { buildFcpxml } from './fcpxml.js';
 import { buildAutoScript } from './autoscript.js';
 
-export const VERSION = '1.3.9';
+export const VERSION = '1.3.10';
 const BASE = new URL('../', import.meta.url).href;
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -332,6 +332,7 @@ async function runPipeline() {
       rerun = false;
       await ensureTokenizer();
       PG.t0 = 0; PG.base = 0;
+      await stepFixDims();
       await stepProbe();
       await stepGroups();
       await stepAsr();
@@ -347,6 +348,19 @@ async function runPipeline() {
     running = false;
     busy(false);
   }
+}
+
+// 以前の解析結果の縦横（縦撮りの回転）を読み直す
+async function stepFixDims() {
+  for (const m of Object.values(P.media)) {
+    if (!m.info || m.info.kind === 'audio' || m.info.rv === 1 || !files.has(m.key)) continue;
+    try {
+      const inf = await probe(files.get(m.key));
+      if (inf && inf.width) { m.info.width = inf.width; m.info.height = inf.height; m.info.rotated = inf.rotated; }
+      m.info.rv = 1;
+    } catch (e) { }
+  }
+  save();
 }
 
 async function stepProbe() {
@@ -1381,7 +1395,8 @@ function doExportInner() {
     for (const a of D.adlibs) for (const c of a.cams) keywordClips.push({ fileKey: c.fileKey, in: c.in, out: c.out, keyword: 'アドリブ' });
   }
   const xml = buildFcpxml({ clips, media: P.media, basePath: s.basePath, projectName: P.name, eventName: P.name, keywordClips, audioPairs });
-  rlog('FCPXML先頭: ' + xml.slice(0, 1800).replace(/\n/g, ' '));
+  rlog('FCPXML先頭: ' + xml.slice(0, 1200).replace(/\n/g, ' '));
+  rlog('書き出し内訳: ' + clips.slice(0, 80).map(c => `${(P.media[c.fileKey].name || '').replace(/\.[^.]+$/, '')} ${c.in.toFixed(1)}-${c.out.toFixed(1)} ${c.name}`).join(' | '));
   if (LOCAL) {
     const dir = (P.roots && P.roots[0]) || '';
     awaitJob(fetch('/api/save-fcpxml', { method: 'POST', body: JSON.stringify({ name: P.name || 'セリフテイク', xml, dir, open: true }) }).then(r => r.json())).then(r => {
