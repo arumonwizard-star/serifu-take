@@ -256,7 +256,16 @@ def run_whisper(job_id, pcm_bytes):
 def check_update():
     """GitHub の manifest と比べて、変わったファイルだけ取り込む。"""
     try:
-        with urllib.request.urlopen(REPO_RAW + "mac/manifest.json?t=%d" % time.time(), timeout=20) as r:
+        # raw の古い写し（数分）を避けるため、最新の版の番号を取ってからその版のファイルを読む
+        base = REPO_RAW
+        try:
+            req = urllib.request.Request("https://api.github.com/repos/arumonwizard-star/serifu-take/commits/main", headers={"Accept": "application/vnd.github+json", "User-Agent": "serifutake"})
+            with urllib.request.urlopen(req, timeout=15) as r:
+                sha_c = json.loads(r.read())["sha"]
+            base = REPO_RAW.replace("/main/", "/" + sha_c + "/")
+        except Exception as e:
+            log("update: sha lookup failed:", e)
+        with urllib.request.urlopen(base + "mac/manifest.json?t=%d" % time.time(), timeout=20) as r:
             man = json.loads(r.read())
         if man.get("version") == web_version() and all((HERE / k).exists() for k in man["files"]):
             return False
@@ -266,7 +275,7 @@ def check_update():
             if dst.exists() and hashlib.sha1(dst.read_bytes()).hexdigest() == sha:
                 continue
             src = rel[4:] if rel.startswith("web/") else "mac/" + rel
-            with urllib.request.urlopen(REPO_RAW + urllib.parse.quote(src), timeout=60) as r:
+            with urllib.request.urlopen(base + urllib.parse.quote(src), timeout=60) as r:
                 body = r.read()
             if hashlib.sha1(body).hexdigest() != sha:
                 raise RuntimeError("内容が一致しません: " + rel)

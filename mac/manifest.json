@@ -1,14 +1,14 @@
 {
- "version": "1.3.3",
+ "version": "1.3.4",
  "files": {
   "web/index.html": "b06cdcf2a614401bf879454faa346a963f494295",
   "web/style.css": "7ed3047d145c11ddc44a4853e2106bd52c438aad",
   "web/manifest.webmanifest": "8e03a0a3d40a20d6940e789fd22b3b7bdaa9d595",
-  "web/version.json": "d758a2ba33d9ac2b5136d344a892957669436167",
+  "web/version.json": "093c5d60baefadfd885c4a438edaed00fc07d915",
   "web/sw.js": "e1b440cb11c6a7525d2acda7a61286367bced5e5",
   "web/js/align.js": "368464da078521606de8f749862214958b116a3a",
   "web/js/analysis.js": "fd115b71e0efcb7387506aed90d37fed0b5ac788",
-  "web/js/app.js": "8214e65d0d2505f2679c4d7d780dd4bac9dd29da",
+  "web/js/app.js": "f6da1b34621ab044f6cbe38c8cf729f00b547e30",
   "web/js/asr-worker.js": "50c3f1fa0919001e3d5e0a4f40e63da32d9ea3ef",
   "web/js/fcpxml.js": "87bdebc7bb9bfd1d72eba43a6e05b70e3e883d1d",
   "web/js/media.js": "da6fde64818ebb4d3b9d5671ad03e9915f5f026d",
@@ -33,7 +33,7 @@
   "web/vendor/kuromoji/dict/unk_map.dat.gz": "4a60b9d9051ac08d688b704e07d6cd493e74733c",
   "web/vendor/kuromoji/dict/unk_pos.dat.gz": "8b05b9ced4588b19580d6c39011a82c80e352fc4",
   "web/vendor/kuromoji/kuromoji.js": "55da01f69c0c767deb58f4d986173bc1b3c46b33",
-  "server.py": "9296a845f6380429dc1245320ca388908d3c89f0",
+  "server.py": "f242e0c905ca522f7ad6a609ef3a73ab6e4425be",
   "AppIcon.icns": "6d1d8a6658ded6ee5cbfea7f2f442207c4ca2f97"
  }
 }
