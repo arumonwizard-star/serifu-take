@@ -4,8 +4,9 @@ import { envelope, detectSpeech, syncFeature, HOP } from './analysis.js';
 import { initTokenizer, parseScript, autoCuts, phrasesOf, boundaryCandidates, displayClean, hasTokenizer } from './text.js';
 import { buildGroups, asrBlocks, buildRuns, derive, autoCameras, cameraOf, matchesQuery, clearReadingCache, lineReading } from './organize.js';
 import { buildFcpxml } from './fcpxml.js';
+import { buildAutoScript } from './autoscript.js';
 
-export const VERSION = '1.3.6';
+export const VERSION = '1.3.7';
 const BASE = new URL('../', import.meta.url).href;
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -269,6 +270,7 @@ async function applyScript(text) {
   const old = new Map();
   for (const sc of P.scenes) for (const ln of sc.lines) if (ln.userCuts) P.cutsByText[ln.text] = ln.cuts;
   P.scriptText = text;
+  P.autoScript = false; P.autoSig = null;
   P.scenes = parseScript(text);
   for (const sc of P.scenes) for (const ln of sc.lines) {
     if (P.cutsByText[ln.text]) { ln.cuts = P.cutsByText[ln.text]; ln.userCuts = true; }
@@ -487,7 +489,17 @@ async function stepAsr() {
   }
 }
 
+function maybeAutoScript() {
+  if (P.scriptText || (P.scenes.length && !P.autoScript)) return;
+  const sig = P.groups.map(g => (P.transcripts[g.rep] || []).length).join(',');
+  if (P.autoSig === sig) return;
+  const sc = buildAutoScript(P.groups, P.transcripts, hasTokenizer() ? autoCuts : null);
+  P.autoSig = sig;
+  P.scenes = sc; P.autoScript = sc.length > 0;
+  clearReadingCache();
+}
 function reorganize() {
+  maybeAutoScript();
   if (!P.scenes.length) { P.runs = []; P.freeAdlibs = []; D = derive(P, { speechOf }); return; }
   const { runs, freeAdlibs } = buildRuns(P.scenes, P.groups, P.transcripts, speechOf);
   P.runs = runs; P.freeAdlibs = freeAdlibs;
@@ -573,7 +585,7 @@ function renderTree() {
     h.push(`<div class="banner">素材未接続 ${miss}本<button data-act="reconnect">素材フォルダ接続</button></div>`);
   }
   if (!P.scenes.length) {
-    h.push(`<div class="empty">台本がありません<br><br><button data-act="script">台本貼り付け</button></div>`);
+    h.push(running || Object.keys(P.media).length ? `<div class="empty">${running ? '解析中' : 'セリフなし'}<br><br><button data-act="script">台本貼り付け</button></div>` : `<div class="empty">素材追加<br><br><button data-act="script">台本貼り付け</button></div>`);
   }
   const takeQ = /^(?:take|テイク)\s*\d+$/i.test(query.trim());
   const camNames = new Set(Object.keys(P.media).map(k => cameraOf(P, k)));
@@ -598,7 +610,7 @@ function renderTree() {
         rows.push(`<div class="ph${isSel ? ' sel' : ''}" data-ph="${esc(ph.key)}" data-drop="${esc(ph.key)}">${st}<span class="txt">${esc(ph.text)}</span><span class="badges">${s.best < 9 ? `<span class="lv lv${s.best}">L${s.best}</span>` : ''}${pi === phs.length - 1 && lineAd ? `<span class="badge ad">アドリブ ${lineAd}</span>` : ''}${s.ng ? `<span class="badge ng">NG ${s.ng}</span>` : ''}<span class="n${s.takes ? '' : ' zero'}">${s.takes}</span></span></div>${pause}`);
       });
       if (!rows.length) continue;
-      if (ln.role !== lastRole) { parts.push(`<div class="role">${esc(ln.role)}</div>`); lastRole = ln.role; }
+      if (ln.role !== lastRole) { if (ln.role) parts.push(`<div class="role">${esc(ln.role)}</div>`); lastRole = ln.role; }
       parts.push(`<div class="lineBox" data-line="${esc(ln.id)}">${rows.join('')}${cutEditLine === ln.id ? cutEditor(ln) : ''}</div>`);
     }
     // アドリブ

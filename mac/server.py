@@ -193,6 +193,9 @@ def list_dirs(p):
     except Exception:
         pass
     cur = Path(real_path(p)) if p else home
+    # 前回の場所が無いときは、あるところまで戻る
+    while not cur.exists() and cur.parent != cur:
+        cur = cur.parent
     dirs, media = [], 0
     err = None
     try:
