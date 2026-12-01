@@ -5,7 +5,7 @@ import { initTokenizer, parseScript, autoCuts, phrasesOf, boundaryCandidates, di
 import { buildGroups, asrBlocks, buildRuns, derive, autoCameras, cameraOf, matchesQuery, clearReadingCache, lineReading } from './organize.js';
 import { buildFcpxml } from './fcpxml.js';
 
-export const VERSION = '1.3.0';
+export const VERSION = '1.3.1';
 const BASE = new URL('../', import.meta.url).href;
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -61,7 +61,7 @@ function toast(msg) {
 }
 
 // ===== プロジェクト =====
-const DEFAULT_SETTINGS = { qv: 2, padPre: 0.5, padPost: 0.5, quality: 'std', basePath: '', joinTakes: true, unselected: 'auto', extAudio: true, keywords: true };
+const DEFAULT_SETTINGS = { qv: 2, padPre: 0, padPost: 0.3, cutRule: 2, quality: 'std', basePath: '', joinTakes: true, unselected: 'auto', extAudio: true, keywords: true };
 function newProject() {
   return {
     v: 1, name: '新規プロジェクト', scriptText: '', scenes: [], cutsByText: {},
@@ -1303,7 +1303,12 @@ function doExportInner() {
   }
   const clips = segs.map(g => {
     const dur = P.media[g.fileKey].info.duration || g.coreOut + 5;
-    return { fileKey: g.fileKey, in: Math.max(0, g.coreIn - s.padPre), out: Math.min(dur, g.coreOut + s.padPost), name: g.labels.join(' '), marker: g.labels.join(' '), groupId: g.groupId, cam: g.cam };
+    // 喋り出しから、次の波形の始まりまでを1クリップ
+    const sp = speechOf(g.fileKey);
+    let nextStart = null;
+    if (sp && sp.regions) { const n = sp.regions.find(r => r[0] > g.coreOut + 0.05); if (n) nextStart = n[0]; }
+    const tail = nextStart != null ? Math.min(nextStart, g.coreOut + 3) : g.coreOut + s.padPost;
+    return { fileKey: g.fileKey, in: Math.max(0, g.coreIn - s.padPre), out: Math.min(dur, Math.max(tail, g.coreOut)), name: g.labels.join(' '), marker: g.labels.join(' '), groupId: g.groupId, cam: g.cam };
   });
   // 外部音声
   let audioPairs = null;
@@ -1328,6 +1333,7 @@ function doExportInner() {
     for (const a of D.adlibs) for (const c of a.cams) keywordClips.push({ fileKey: c.fileKey, in: c.in, out: c.out, keyword: 'アドリブ' });
   }
   const xml = buildFcpxml({ clips, media: P.media, basePath: s.basePath, projectName: P.name, eventName: P.name, keywordClips, audioPairs });
+  rlog('FCPXML先頭: ' + xml.slice(0, 1800).replace(/\n/g, ' '));
   if (LOCAL) {
     const dir = (P.roots && P.roots[0]) || '';
     awaitJob(fetch('/api/save-fcpxml', { method: 'POST', body: JSON.stringify({ name: P.name || 'セリフテイク', xml, dir, open: true }) }).then(r => r.json())).then(r => {
@@ -1416,6 +1422,7 @@ async function boot() {
     if (saved && saved.v === 1) {
       P = Object.assign(newProject(), saved);
       P.settings = { ...DEFAULT_SETTINGS, ...(saved.settings || {}) };
+      if (P.settings.cutRule !== 2) { P.settings.padPre = 0; P.settings.padPost = 0.3; P.settings.cutRule = 2; }
       if (P.settings.qv !== 2) { P.settings.quality = 'std'; P.settings.qv = 2; }
       P.user = Object.assign({ status: {}, overrides: {}, adjust: {}, cameraNames: {} }, saved.user || {});
     }

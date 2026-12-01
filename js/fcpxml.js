@@ -29,7 +29,7 @@ export function buildFcpxml(opt) {
   const fmtId = (info) => {
     const r = rateOf(info);
     const k = `${info.width}x${info.height}@${r.num}/${r.den}`;
-    if (!formats.has(k)) formats.set(k, { id: 'r' + rid++, w: info.width || 1920, h: info.height || 1080, r });
+    if (!formats.has(k)) formats.set(k, { id: 'r' + rid++, w: Math.max(2, Math.round(info.width) || 1920), h: Math.max(2, Math.round(info.height) || 1080), r });
     return formats.get(k);
   };
   const assetOf = (key) => {
@@ -77,12 +77,12 @@ export function buildFcpxml(opt) {
       inner += `\n          <asset-clip ref="${b.id}" lane="-1" offset="${assetTime(a, c.in)}" name="${esc(b.md.name)}" start="${assetTime(b, ap.in)}" duration="${assetDur(b, d)}" format="${a.audio ? '' : ''}"/>`.replace(' format=""', '');
     }
     if (c.marker) inner += `\n          <marker start="${assetTime(a, c.in)}" duration="${assetDur(a, 1 / 30)}" value="${esc(c.marker)}"/>`;
-    spine.push(`        <${tag} ref="${a.id}" offset="${ft(off)}" name="${esc(c.name || a.md.name)}" start="${assetTime(a, c.in)}" duration="${ft(nf)}"${a.audio ? '' : ' tcFormat="NDF"'}>${inner}${inner ? '\n        ' : ''}</${tag}>`);
+    spine.push(`        <${tag} ref="${a.id}" offset="${ft(off)}" name="${esc(c.name || a.md.name)}" start="${assetTime(a, c.in)}" duration="${ft(nf)}"${a.audio ? '' : ` format="${a.fmt.id}" tcFormat="NDF" audioRole="dialogue"`}>${inner}${inner ? '\n        ' : ''}</${tag}>`);
     off += nf;
   });
 
   const res = [];
-  for (const f of formats.values()) res.push(`    <format id="${f.id}" frameDuration="${f.r.num}/${f.r.den}s" width="${f.w}" height="${f.h}"/>`);
+  for (const f of formats.values()) res.push(`    <format id="${f.id}" frameDuration="${f.r.num}/${f.r.den}s" width="${f.w}" height="${f.h}" colorSpace="1-1-1 (Rec. 709)"/>`);
   for (const a of assets.values()) {
     const info = a.info;
     const url = a.md.abs ? 'file://' + a.md.abs.split('/').map(p => encodeURIComponent(p)).join('/') : fileUrl(basePath, a.md.rel || a.md.name);
