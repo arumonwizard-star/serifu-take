@@ -126,8 +126,40 @@ def osascript(script):
     return r.stdout.strip()
 
 
+import unicodedata
+
+
+def real_path(p):
+    """濁点などの文字の表し方（NFC/NFD）が違っても、実際にあるフォルダ・ファイルの名前に合わせる。"""
+    try:
+        if not p:
+            return p
+        if os.path.exists(p):
+            return p
+        cur = Path("/")
+        for comp in Path(p).parts[1:]:
+            nxt = cur / comp
+            if not nxt.exists():
+                want = unicodedata.normalize("NFC", comp)
+                hit = None
+                try:
+                    for n in os.listdir(cur):
+                        if unicodedata.normalize("NFC", n) == want:
+                            hit = n
+                            break
+                except OSError:
+                    pass
+                if hit is None:
+                    return p
+                nxt = cur / hit
+            cur = nxt
+        return str(cur)
+    except Exception:
+        return p
+
+
 def list_folder(root):
-    root = Path(root)
+    root = Path(real_path(str(root)))
     out = []
     top = root.name
     for dirpath, dirnames, filenames in os.walk(root):
@@ -160,7 +192,7 @@ def list_dirs(p):
                 places.append({"name": v.name, "path": str(v)})
     except Exception:
         pass
-    cur = Path(p) if p else home
+    cur = Path(real_path(p)) if p else home
     dirs, media = [], 0
     err = None
     try:
@@ -176,6 +208,7 @@ def list_dirs(p):
                 pass
     except Exception as ex:
         err = str(ex)
+        log("フォルダ一覧エラー:", repr(p), "->", err)
     if err and "not permitted" in err:
         threading.Thread(target=write_diag, args=(str(cur),), daemon=True).start()
     parent = str(cur.parent) if cur.parent != cur else None
@@ -328,7 +361,7 @@ class H(BaseHTTPRequestHandler):
                 p = q.get("p", [""])[0]
                 if not p or not Path(p).is_dir():
                     return self.send_json({"files": [], "missing": True})
-                return self.send_json({"path": p, "files": list_folder(p)})
+                return self.send_json({"path": real_path(p), "files": list_folder(p)})
             if u.path == "/api/diag":
                 out = {"python": os.path.realpath(sys.executable), "pid": os.getpid(), "ppid": os.getppid(), "bundle": os.environ.get("ST_BUNDLE")}
                 try:
@@ -358,7 +391,7 @@ class H(BaseHTTPRequestHandler):
                 self.wfile.write(b)
                 return
             if u.path == "/media":
-                return self.send_file(Path(q.get("p", [""])[0]), media=True)
+                return self.send_file(Path(real_path(q.get("p", [""])[0])), media=True)
             # 画面のファイル
             rel = urllib.parse.unquote(u.path).lstrip("/") or "index.html"
             f = (WEB / rel).resolve()
@@ -423,7 +456,7 @@ class H(BaseHTTPRequestHandler):
         u = urllib.parse.urlparse(self.path)
         if u.path == "/media":
             q = urllib.parse.parse_qs(u.query)
-            return self.send_file(Path(q.get("p", [""])[0]), media=True)
+            return self.send_file(Path(real_path(q.get("p", [""])[0])), media=True)
         self.send_response(200); self.send_header("Content-Length", "0"); self.end_headers()
 
     def do_POST(self):
@@ -442,7 +475,7 @@ class H(BaseHTTPRequestHandler):
                             JOBS[jid].update(done=True, cancel=True); return
                         p = str(p).rstrip("/")
                         log("folder:", p)
-                        JOBS[jid].update(done=True, path=p, files=list_folder(p))
+                        JOBS[jid].update(done=True, path=real_path(p), files=list_folder(p))
                     except Exception as e:
                         log(traceback.format_exc())
                         JOBS[jid].update(done=True, error=str(e))
@@ -514,7 +547,7 @@ class H(BaseHTTPRequestHandler):
 
     def save_fcpxml(self, req):
         name = (req.get("name") or "セリフテイク").replace('"', "")
-        where = req.get("dir") or str(Path.home() / "Movies")
+        where = real_path(req.get("dir") or "") or str(Path.home() / "Movies")
         if os.environ.get("ST_FAKE_SAVE"):
             path = os.environ["ST_FAKE_SAVE"]
         else:
