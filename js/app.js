@@ -6,7 +6,7 @@ import { buildGroups, asrBlocks, buildRuns, derive, autoCameras, cameraOf, match
 import { buildFcpxml } from './fcpxml.js';
 import { buildAutoScript } from './autoscript.js';
 
-export const VERSION = '1.3.8';
+export const VERSION = '1.3.9';
 const BASE = new URL('../', import.meta.url).href;
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -289,8 +289,14 @@ async function ensureTokenizer() {
 // ===== 解析パイプライン =====
 let running = false, rerun = false;
 const statusState = { text: '', on: false };
+let lastStatusLog = { k: '', t: 0 };
 function setStatus(text, on = true) {
   statusState.text = text; statusState.on = on;
+  try {
+    const k = (text || '').replace(/[0-9]+/g, '#').split('・')[0];
+    const now = Date.now();
+    if (LOCAL && text && (k !== lastStatusLog.k || now - lastStatusLog.t > 30000)) { lastStatusLog = { k, t: now }; rlog('状態: ' + text); }
+  } catch (e) { }
   $('#status').innerHTML = text ? `${on ? '<span class="dot"></span>' : ''}${esc(text)}` : '';
 }
 
@@ -1439,7 +1445,7 @@ function setupUpdate() {
       }
     } catch (e) { }
   };
-  setInterval(check, 5 * 60 * 1000);
+  setInterval(check, 20 * 1000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
 }
 
