@@ -40,8 +40,21 @@ export function detectSpeech(db, opt = {}) {
     if (on && st < 0) st = i;
     if (!on && st >= 0) { raw.push([st, i]); st = -1; }
   }
+  // 手拍子・カチンコ：短くて、すぐ減衰する単発の音は発話から除く
+  const rawKept = raw.filter((r, i) => {
+    const dur = r[1] - r[0];
+    if (dur > 25) return true;
+    let p = r[0];
+    for (let k = r[0]; k < r[1]; k++) if (db[k] > db[p]) p = k;
+    const after = db[Math.min(n - 1, p + 6)];
+    const nextGap = i + 1 < raw.length ? raw[i + 1][0] - r[1] : 999;
+    const prevGap = i > 0 ? r[0] - raw[i - 1][1] : 999;
+    const fastDecay = db[p] - after > 15;
+    const isolated = nextGap >= 25 && prevGap >= 20;
+    return !(fastDecay && isolated);
+  });
   const minPause = Math.round((opt.minPause || 0.12) / HOP);
-  const voiced = mergeGaps(raw, minPause).filter(r => r[1] - r[0] >= 6);
+  const voiced = mergeGaps(rawKept, minPause).filter(r => r[1] - r[0] >= 6);
   const regionGap = Math.round((opt.regionGap || 0.7) / HOP);
   const regions = mergeGaps(voiced, regionGap).filter(r => r[1] - r[0] >= 15);
   return {

@@ -6,7 +6,7 @@ import { buildGroups, asrBlocks, buildRuns, derive, autoCameras, cameraOf, match
 import { buildFcpxml } from './fcpxml.js';
 import { buildAutoScript } from './autoscript.js';
 
-export const VERSION = '1.3.12';
+export const VERSION = '1.3.13';
 const BASE = new URL('../', import.meta.url).href;
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -334,6 +334,7 @@ async function runPipeline() {
       PG.t0 = 0; PG.base = 0;
       await stepFixDims();
       await stepProbe();
+      await stepRespeech();
       await stepGroups();
       await stepAsr();
       reorganize();
@@ -363,6 +364,24 @@ async function stepFixDims() {
   save();
 }
 
+// 手拍子を除く検出に、以前の解析結果をやり直す（音の読み直しは不要）
+async function stepRespeech() {
+  let ch = false;
+  for (const m of Object.values(P.media)) {
+    if (!m.speech || m.speech.v === 3) continue;
+    try {
+      const env = await store.get('env', m.key);
+      if (!env || !env.db) continue;
+      const off = m.audioOffset != null ? m.audioOffset : env.offset || 0;
+      const sp = detectSpeech(env.db);
+      const sh = (l) => l.map(r => [r[0] + off, r[1] + off]);
+      m.speech = { ...m.speech, voiced: sh(sp.voiced), regions: sh(sp.regions), peak: sp.peak, v: 3 };
+      ch = true;
+    } catch (e) { }
+  }
+  if (ch) { P.runs = []; save(); }
+}
+
 async function stepProbe() {
   const todo = Object.values(P.media).filter(m => files.has(m.key) && !m.speech && !m.error);
   let done = 0;
@@ -385,7 +404,7 @@ async function stepProbe() {
       delete info._audio;
       m.info = info;
       m.audioOffset = offset;
-      m.speech = { voiced: shiftList(sp.voiced), regions: shiftList(sp.regions), silentRanges: silent, peak: sp.peak };
+      m.speech = { voiced: shiftList(sp.voiced), regions: shiftList(sp.regions), silentRanges: silent, peak: sp.peak, v: 3 };
       await store.put('env', m.key, { db, offset });
     } catch (e) {
       console.warn(m.name, e);
@@ -1312,7 +1331,7 @@ function buildSelection() {
         for (const ph of phrasesOf(ln)) {
           const e = D.phrases.get(ph.key);
           if (!e) continue;
-          for (const x of allTakesFor(e)) out.push({ ...x, label: ph.text + (x.take ? ' T' + x.take : ''), role: ln.role, scene: sc.name });
+          for (const x of allTakesFor(e)) out.push({ ...x, label: ph.text + (x.take ? ' T' + x.take : ''), short: ph.text.replace(/[\s、。，．,.！？!?…・「」『』（）()ー〜~]/g, '').length <= 1, role: ln.role, scene: sc.name });
         }
         for (const a of D.adlibs.filter(a => a.lineId === ln.id)) {
           const c = a.cams.find(c => !c.isAudio && statusOf(a, c.fileKey) !== 'ng');
@@ -1384,9 +1403,21 @@ function doExportInner() {
   rlog('書き出し: 選択 ' + selList.length + ' / セリフ ' + (D ? D.phrases.size : 0) + ' / ラン ' + P.runs.length);
   if (!selList.length) { toast('書き出すセリフがありません'); return; }
   if (!LOCAL && (!s.basePath || !s.basePath.startsWith('/'))) { toast('素材フォルダの場所を貼り付けてください'); $('#basePath').focus(); return; }
+  // 一文字だけのセリフは、同じテイクの後ろのセリフとつなげて1つのブロックにする
+  for (let i = 0; i < selList.length; i++) {
+    const x = selList[i];
+    if (!x.short) continue;
+    const j = selList.findIndex((y, k) => k > i && !y.dropped && y.it.runId === x.it.runId && y.c.fileKey === x.c.fileKey && y.c.in >= x.c.in && y.c.in - x.c.out < 8);
+    if (j < 0) continue;
+    const y = selList[j];
+    y.c = { ...y.c, in: Math.min(y.c.in, x.c.in) };
+    y.label = x.label.replace(/ T\d+$/, '') + y.label;
+    x.dropped = true;
+  }
+  const selAll = selList.filter(x => !x.dropped);
   // 同じテイク・同じ素材が続く場合は結合
   const segs = [];
-  for (const x of selList) {
+  for (const x of selAll) {
     const last = segs[segs.length - 1];
     if (s.joinTakes && s.exportMode === 'chosen' && last && last.fileKey === x.c.fileKey && last.runId === x.it.runId && x.c.in >= last.coreOut - 0.05 && x.c.in - last.coreOut < 8) {
       last.coreOut = x.c.out; last.labels.push(x.label);
