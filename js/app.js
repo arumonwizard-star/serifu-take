@@ -6,7 +6,7 @@ import { buildGroups, asrBlocks, buildRuns, derive, autoCameras, cameraOf, match
 import { buildFcpxml } from './fcpxml.js';
 import { buildAutoScript } from './autoscript.js';
 
-export const VERSION = '1.3.14';
+export const VERSION = '1.3.15';
 const BASE = new URL('../', import.meta.url).href;
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -1579,7 +1579,7 @@ async function boot() {
     if (LOCAL) await restoreLocal();
     else if (window.showDirectoryPicker) await restoreHandles(false);
     render();
-    if (needsAnalysis() || P.groups.some(g => !P.transcripts[g.rep] && files.has(g.rep))) runPipeline();
+    if (needsAnalysis() || P.groups.some(g => !P.transcripts[g.rep] && files.has(g.rep)) || Object.values(P.media).some(m => files.has(m.key) && ((m.speech && m.speech.v !== 4) || (m.info && m.info.kind !== 'audio' && m.info.rv !== 1)))) runPipeline();
   } finally { busy(false); }
 }
 
