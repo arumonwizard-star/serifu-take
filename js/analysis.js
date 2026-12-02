@@ -43,16 +43,37 @@ export function detectSpeech(db, opt = {}) {
   // 手拍子・カチンコ：短くて、すぐ減衰する単発の音は発話から除く
   const rawKept = raw.filter((r, i) => {
     const dur = r[1] - r[0];
-    if (dur > 25) return true;
+    if (dur > 40) return true;
     let p = r[0];
     for (let k = r[0]; k < r[1]; k++) if (db[k] > db[p]) p = k;
-    const after = db[Math.min(n - 1, p + 6)];
+    const after = db[Math.min(n - 1, p + 8)];
     const nextGap = i + 1 < raw.length ? raw[i + 1][0] - r[1] : 999;
     const prevGap = i > 0 ? r[0] - raw[i - 1][1] : 999;
-    const fastDecay = db[p] - after > 15;
+    const fastDecay = db[p] - after > 12;
     const isolated = nextGap >= 25 && prevGap >= 20;
-    return !(fastDecay && isolated);
+    const firstOfTake = i === 0 || raw.slice(0, i).every(q => q[1] - q[0] <= 40);
+    const loudClap = dur <= 20 && fastDecay && db[p] > peak - 3 && nextGap >= 12 && prevGap >= 12;
+    return !((isolated && (fastDecay || (firstOfTake && dur <= 35))) || loudClap);
   });
+  // 手拍子のすぐ後に発話が続くとき：先頭の鋭い山を落として、発話の頭に合わせる
+  for (let i = 0; i < rawKept.length; i++) {
+    const r = rawKept[i];
+    const lim = Math.min(r[1], r[0] + 30);
+    let p = r[0];
+    for (let k = r[0]; k < lim; k++) if (db[k] > db[p]) p = k;
+    if (r[1] - p < 15) continue;
+    const decay = db[p] - db[Math.min(n - 1, p + 6)];
+    let rest = -200, cnt = 0;
+    for (let k = p + 10; k < Math.min(r[1], p + 40); k++) { rest = Math.max(rest, db[k]); cnt++; }
+    if (cnt > 5 && decay > 15 && db[p] - rest > 10) {
+      // 山のあと、いちど落ちた谷の先から始める
+      let q = p + 3;
+      let lowest = q;
+      for (let k = p + 3; k < Math.min(r[1], p + 20); k++) if (sm[k] < sm[lowest]) lowest = k;
+      q = lowest;
+      if (q - r[0] < 40 && r[1] - q > 8) r[0] = q;
+    }
+  }
   const minPause = Math.round((opt.minPause || 0.12) / HOP);
   const voiced = mergeGaps(rawKept, minPause).filter(r => r[1] - r[0] >= 6);
   const regionGap = Math.round((opt.regionGap || 0.7) / HOP);

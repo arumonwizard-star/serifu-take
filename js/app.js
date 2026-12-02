@@ -6,7 +6,7 @@ import { buildGroups, asrBlocks, buildRuns, derive, autoCameras, cameraOf, match
 import { buildFcpxml } from './fcpxml.js';
 import { buildAutoScript } from './autoscript.js';
 
-export const VERSION = '1.3.13';
+export const VERSION = '1.3.14';
 const BASE = new URL('../', import.meta.url).href;
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -368,15 +368,17 @@ async function stepFixDims() {
 async function stepRespeech() {
   let ch = false;
   for (const m of Object.values(P.media)) {
-    if (!m.speech || m.speech.v === 3) continue;
+    if (!m.speech || m.speech.v === 4) continue;
     try {
       const env = await store.get('env', m.key);
       if (!env || !env.db) continue;
       const off = m.audioOffset != null ? m.audioOffset : env.offset || 0;
       const sp = detectSpeech(env.db);
       const sh = (l) => l.map(r => [r[0] + off, r[1] + off]);
-      m.speech = { ...m.speech, voiced: sh(sp.voiced), regions: sh(sp.regions), peak: sp.peak, v: 3 };
+      m.speech = { ...m.speech, voiced: sh(sp.voiced), regions: sh(sp.regions), peak: sp.peak, v: 4 };
       ch = true;
+      if (P.transcripts[m.key]) P.transcripts[m.key] = trimSegs(P.transcripts[m.key], m.speech.voiced);
+      rlog('先頭 ' + m.name + ' 発話 ' + m.speech.voiced.slice(0, 4).map(v => v[0].toFixed(2) + '-' + v[1].toFixed(2)).join(' ') + ' / 文字 ' + ((P.transcripts[m.key] || []).slice(0, 2).map(x => x.start.toFixed(2) + ' ' + x.text).join(' | ')));
     } catch (e) { }
   }
   if (ch) { P.runs = []; save(); }
@@ -404,7 +406,7 @@ async function stepProbe() {
       delete info._audio;
       m.info = info;
       m.audioOffset = offset;
-      m.speech = { voiced: shiftList(sp.voiced), regions: shiftList(sp.regions), silentRanges: silent, peak: sp.peak, v: 3 };
+      m.speech = { voiced: shiftList(sp.voiced), regions: shiftList(sp.regions), silentRanges: silent, peak: sp.peak, v: 4 };
       await store.put('env', m.key, { db, offset });
     } catch (e) {
       console.warn(m.name, e);
@@ -502,6 +504,22 @@ async function transcribeLocal(pcm, onProgress) {
 }
 
 // 声の無いところの文字起こし（聞き違いの作文）を除く
+// 文字起こしの区間を、発話のある範囲に合わせる（手拍子の分を落とす）
+function trimSegs(segs, voiced) {
+  const out = [];
+  for (const sg of segs) {
+    const ovs = voiced.filter(v => v[1] > sg.start && v[0] < sg.end);
+    const d = Math.max(0.05, sg.end - sg.start);
+    let ov = 0;
+    for (const v of ovs) ov += Math.min(sg.end, v[1]) - Math.max(sg.start, v[0]);
+    if (ov / d < 0.2) continue;
+    const a = Math.max(sg.start, ovs[0][0] - 0.03);
+    const b = Math.min(sg.end, ovs[ovs.length - 1][1] + 0.05);
+    out.push({ ...sg, start: a > sg.start + 0.15 ? a : sg.start, end: b < sg.end - 0.15 ? b : sg.end });
+  }
+  return out;
+}
+
 function keepVoiced(segs, voiced, offset) {
   return segs.filter(s => {
     const a = s.start + offset, b = s.end + offset;
@@ -538,7 +556,7 @@ async function stepAsr() {
           : (LOCAL && LOCAL.whisper && LOCAL.model) ? await transcribeLocal(pcm, prog)
           : await transcribe(pcm, rr, quality, prog);
         segs = keepVoiced(segs, m.speech.voiced, offset);
-        P.transcripts[g.rep] = segs.map(s => ({ ...s, start: s.start + offset, end: s.end + offset }));
+        P.transcripts[g.rep] = trimSegs(segs.map(s => ({ ...s, start: s.start + offset, end: s.end + offset })), m.speech.voiced);
         P.transcriptModel[g.rep] = quality;
         break;
       } catch (e) {
