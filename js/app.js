@@ -6,7 +6,7 @@ import { buildGroups, asrBlocks, buildRuns, derive, autoCameras, cameraOf, match
 import { buildFcpxml } from './fcpxml.js';
 import { buildAutoScript } from './autoscript.js';
 
-export const VERSION = '1.3.11';
+export const VERSION = '1.3.12';
 const BASE = new URL('../', import.meta.url).href;
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -1293,7 +1293,8 @@ function chooseForPhrase(entry, mode) {
 function allTakesFor(entry) {
   const out = [];
   for (const t of entry.takes) {
-    const cams = t.cams.filter(c => !c.isAudio && statusOf(t, c.fileKey) !== 'ng');
+    // ×とNG候補は除く（○を付けたものは残す）
+    const cams = t.cams.filter(c => !c.isAudio && statusOf(t, c.fileKey) !== 'ng' && (statusOf(t, c.fileKey) === 'ok' || !(t.ng.length || c.ng.length)));
     if (!cams.length) continue;
     const c = cams.find(c => statusOf(t, c.fileKey) === 'ok') || cams[0];
     out.push({ it: t, c, take: t.take });
