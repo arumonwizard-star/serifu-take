@@ -6,7 +6,7 @@ import { buildGroups, asrBlocks, buildRuns, derive, autoCameras, cameraOf, match
 import { buildFcpxml } from './fcpxml.js';
 import { buildAutoScript } from './autoscript.js';
 
-export const VERSION = '1.3.10';
+export const VERSION = '1.3.11';
 const BASE = new URL('../', import.meta.url).href;
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -62,7 +62,7 @@ function toast(msg) {
 }
 
 // ===== プロジェクト =====
-const DEFAULT_SETTINGS = { qv: 2, padPre: 0, padPost: 0.3, cutRule: 2, quality: 'std', basePath: '', joinTakes: true, unselected: 'auto', extAudio: true, keywords: true };
+const DEFAULT_SETTINGS = { qv: 2, padPre: 0, padPost: 0.3, cutRule: 2, exportMode: 'all', quality: 'std', basePath: '', joinTakes: true, unselected: 'auto', extAudio: true, keywords: true };
 function newProject() {
   return {
     v: 1, name: '新規プロジェクト', scriptText: '', scenes: [], cutsByText: {},
@@ -1289,10 +1289,38 @@ function chooseForPhrase(entry, mode) {
   return cands[0] || null;
 }
 
+// 同じセリフを、テイクの数だけ並べる（×は除外）
+function allTakesFor(entry) {
+  const out = [];
+  for (const t of entry.takes) {
+    const cams = t.cams.filter(c => !c.isAudio && statusOf(t, c.fileKey) !== 'ng');
+    if (!cams.length) continue;
+    const c = cams.find(c => statusOf(t, c.fileKey) === 'ok') || cams[0];
+    out.push({ it: t, c, take: t.take });
+  }
+  return out;
+}
+
 function buildSelection() {
   const s = P.settings;
   const out = [];
   if (!D) return out;
+  if (s.exportMode !== 'chosen') {
+    for (const sc of P.scenes) {
+      for (const ln of sc.lines) {
+        for (const ph of phrasesOf(ln)) {
+          const e = D.phrases.get(ph.key);
+          if (!e) continue;
+          for (const x of allTakesFor(e)) out.push({ ...x, label: ph.text + (x.take ? ' T' + x.take : ''), role: ln.role, scene: sc.name });
+        }
+        for (const a of D.adlibs.filter(a => a.lineId === ln.id)) {
+          const c = a.cams.find(c => !c.isAudio && statusOf(a, c.fileKey) !== 'ng');
+          if (c) out.push({ it: a, c, label: a.text + (a.take ? ' T' + a.take : ''), role: ln.role, scene: sc.name });
+        }
+      }
+    }
+    return out;
+  }
   for (const sc of P.scenes) {
     for (const ln of sc.lines) {
       for (const ph of phrasesOf(ln)) {
@@ -1323,11 +1351,13 @@ function openExport() {
   openSheet(`<h2>FCPXML書き出し<span class="sp"></span><button id="exClose">閉じる</button></h2>
     <div class="frow"><label>セリフ</label><span>${total}・採用済み ${chosen}</span></div>
     ${LOCAL ? '' : `<div class="frow"><label>素材フォルダの場所</label><input type="text" id="basePath" value="${esc(s.basePath)}" placeholder="Finderで素材フォルダを選んで ⌥⌘C → ここに貼り付け" spellcheck="false"></div>`}
+    <div class="frow"><label>出力するテイク</label><select id="expMode"><option value="all">全テイク</option><option value="chosen">選択済みのみ</option></select></div>
     <div class="frow"><label>未選択のセリフ</label><select id="unsel"><option value="auto">自動候補</option><option value="none">除外</option></select></div>
     <div class="frow"><label>同じテイクの連続</label><select id="join"><option value="1">間ごと結合</option><option value="0">セリフごと分割</option></select></div>
     ${hasAudio ? `<div class="frow"><label>外部音声</label><select id="ext"><option value="1">下に配置</option><option value="0">配置なし</option></select></div>` : ''}
     <div class="frow"><label>イベント内の整理</label><select id="kw"><option value="1">セリフのキーワード付与</option><option value="0">なし</option></select></div>
     <div class="btnrow"><button id="exGo" class="primary">書き出し</button></div>`);
+  $('#expMode').value = s.exportMode || 'all'; $('#expMode').onchange = (e) => { s.exportMode = e.target.value; save(); };
   $('#unsel').value = s.unselected; $('#join').value = s.joinTakes ? '1' : '0'; $('#kw').value = s.keywords ? '1' : '0';
   if ($('#ext')) $('#ext').value = s.extAudio ? '1' : '0';
   const bp = $('#basePath');
@@ -1357,7 +1387,7 @@ function doExportInner() {
   const segs = [];
   for (const x of selList) {
     const last = segs[segs.length - 1];
-    if (s.joinTakes && last && last.fileKey === x.c.fileKey && last.runId === x.it.runId && x.c.in >= last.coreOut - 0.05 && x.c.in - last.coreOut < 8) {
+    if (s.joinTakes && s.exportMode === 'chosen' && last && last.fileKey === x.c.fileKey && last.runId === x.it.runId && x.c.in >= last.coreOut - 0.05 && x.c.in - last.coreOut < 8) {
       last.coreOut = x.c.out; last.labels.push(x.label);
       continue;
     }
@@ -1368,7 +1398,7 @@ function doExportInner() {
     // 喋り出しから、次の波形の始まりまでを1クリップ
     const sp = speechOf(g.fileKey);
     let nextStart = null;
-    if (sp && sp.regions) { const n = sp.regions.find(r => r[0] > g.coreOut + 0.05); if (n) nextStart = n[0]; }
+    if (sp && sp.voiced) { const n = sp.voiced.find(r => r[0] > g.coreOut + 0.05); if (n) nextStart = n[0]; }
     const tail = nextStart != null ? Math.min(nextStart, g.coreOut + 3) : g.coreOut + s.padPost;
     return { fileKey: g.fileKey, in: Math.max(0, g.coreIn - s.padPre), out: Math.min(dur, Math.max(tail, g.coreOut)), name: g.labels.join(' '), marker: g.labels.join(' '), groupId: g.groupId, cam: g.cam };
   });

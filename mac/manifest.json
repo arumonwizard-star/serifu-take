@@ -1,14 +1,14 @@
 {
- "version": "1.3.10",
+ "version": "1.3.11",
  "files": {
   "web/index.html": "b06cdcf2a614401bf879454faa346a963f494295",
   "web/style.css": "7ed3047d145c11ddc44a4853e2106bd52c438aad",
   "web/manifest.webmanifest": "8e03a0a3d40a20d6940e789fd22b3b7bdaa9d595",
-  "web/version.json": "307d5c43d103a248216a72df6a3a2f4b3f8d274c",
+  "web/version.json": "ddaee210786714b5ad800a68630db9e90157b5c2",
   "web/sw.js": "e1b440cb11c6a7525d2acda7a61286367bced5e5",
   "web/js/align.js": "368464da078521606de8f749862214958b116a3a",
   "web/js/analysis.js": "fd115b71e0efcb7387506aed90d37fed0b5ac788",
-  "web/js/app.js": "bed0b7ecf1dbc414a4733b44bf95928ce1a04599",
+  "web/js/app.js": "af871ab7e1562d6719cc6a5daaa81e1646ddd74b",
   "web/js/asr-worker.js": "50c3f1fa0919001e3d5e0a4f40e63da32d9ea3ef",
   "web/js/autoscript.js": "186341d382b5a319416c16f318cffec6edb924b7",
   "web/js/fcpxml.js": "87bdebc7bb9bfd1d72eba43a6e05b70e3e883d1d",
